@@ -89,11 +89,21 @@ In summary, as shown in Table~\ref{tab:datasets}, most existing datasets target 
 \subsection{Deep Learning Approaches for Small Traffic Sign Detection}
 This section reviews deep learning approaches relevant to the challenges presented by TW11K. We organize the literature around three related topics: traffic sign detection, small object detection in high resolution images, and small object detection under panoramic geometric distortion. This progression moves from the application domain to the image-scale and projection-related challenges posed by the dataset.
 
-\subsubsection{Traffic sign detection methods}
+\subsubsection{Traffic sign detection} Traffic sign detection is difficult because signs are often small, blurred, occluded, or poorly lit, and general-purpose detectors lose accuracy under these conditions. YOLO-MAFF~\cite{jiang2026yolo} addresses this by modifying YOLOv8s with three components: a multi-scale channel attention module (AMC-CAM) in the backbone, an adaptive spatial feature fusion module (SFFM) in the neck, and an additional small-object detection layer. Its ablation study suggests that the fusion pyramid contributes most by resizing the four PANet outputs to a common resolution and predicting, at each pixel, a softmax weight for each level from pooled spatial attention maps. The level features are then summed with these weights, so the network learns which scale to emphasize or suppress at each location instead of relying on fixed summation or concatenation.
 
-\subsubsection{Small object detection in high resolution images}
+YOLO-TS~\cite{chen2025yolo} instead focuses on matching the network's field of view to the actual size of traffic signs. It tunes each feature scale to the sign sizes in TT100K and merges the deeper features into one detailed, high-resolution map for detection. It also adds a module that avoids the gaps in coverage that dilated convolutions can leave, which helps preserve the fine details of small signs.
 
-\subsubsection{Small object detection under panoramic geometric distortion}
+TSD-DETR~\cite{zhang2025tsd} builds on RT-DETR to detect distant signs in autonomous driving. It makes three changes: a lighter backbone block (TSDBlock) that combines partial convolution and re-parameterized convolutions with Efficient Multi-Scale Attention (EMA), an added high-resolution P2 branch with an extra detection head for small objects, and a Normalized Wasserstein Distance loss that makes box regression less sensitive to small localization errors. Its ablation study suggests that the P2 branch contributes most. It feeds the shallow, high-resolution stage-2 features into the neck for cross-scale fusion, so fine spatial detail from small signs is preserved instead of being lost after repeated downsampling.
+
+Unlike mentioned works, YOLO-AEF~\cite{wang2025yolo} targets adverse illumination rather than small traffic sign detection overall performance. The proposed Multiple Exposure Enhancement Module (MEEM) enhances each input image at several exposure levels, so that shadowed, overexposed, and low-light signs are restored before detection. The original and enhanced images are then fused with efficient channel attention weights and passed to a YOLOv8 detector. Its ablation study suggests that this enhancement stage contributes most, since it normalizes brightness and contrast and lets the detector see signs it would otherwise miss.
+
+YOLO-LLTS~\cite{lin2025yolo} targets low-light traffic sign detection by using a prior-guided feature enhancement (PGFE) module as the first backbone layer that lifts the image into a 64-channel feature map. One branch applies a learned residual brightness correction followed by fixed contrast and edge sharpening, while a parallel invertible-network branch restores fine texture that enhancement would otherwise lose. A high-resolution neck then fuses all scales at one fine resolution through multibranch channel and spatial attention.
+
+In summary, these works can be categorized as feature-level methods~\cite{alilou2026small}, with many achieving more than 90\% mean average precision on TT100K~\cite{jiang2026yolo,chen2025yolo,zhang2025tsd}. This leaves a gap for data-level methods, such as those based on slicing~\cite{akyon2022slicing}. Such an approach is more suitable for TW11K, since the current methods tested on TT100K operate at an input resolution of 640 pixels. Resizing TW11K's $8192\times4096$ panoramas to 640 pixels would cause small objects to disappear, while naively raising the input resolution is inefficient and expensive~\cite{liu2024esod}.
+
+\subsubsection{Small object detection in high resolution images} 4 papers
+
+\subsubsection{Small object detection under panoramic geometric distortion} 2 papers. use augmentation?
 
 \section{Methodology}\label{sec:method}
 \subsection{Dataset Development, Annotation, and Characterization}
