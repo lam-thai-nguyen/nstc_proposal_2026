@@ -154,6 +154,48 @@ Beyond the dominance of tiny and small instances, TW11K is made harder by its fi
 \end{figure}
 
 \subsection{Deep Learning Model Development}
+In this section, we describe our SAHI-OG framework, extending SAHI~\cite{akyon2022slicing} by adding a lightweight Objectness Gating Module (OGM), to efficiently detect small traffic signs in TW11K. Subsequently, we present our distortion-aware augmentation techniques for more robust detection.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=1.0\textwidth]{images/method.pdf}
+    \caption{Overview of the SAHI-OG framework. SAHI-OG extends (a) Slicing Aided Hyper Inference (SAHI) with (b) a lightweight Objectness Gating Module (OGM). The OGM reuses the base detector's pretrained backbone to produce an objectness heatmap of likely object locations. The heatmap is then resized and binarized to identify the object slices, so that inference runs only on those slices.}
+    \label{fig:method}
+\end{figure}
+
+\subsubsection{Objectness Gating Module}
+As shown in Fig.~\ref{fig:method}, the OGM consists of two steps: \emph{segmentation} and \emph{background filtering}.
+
+\paragraph{Segmentation.}
+We adopt the ObjSeeker from ESOD~\cite{liu2024esod}, a lightweight head composed of a depthwise separable convolution followed by a pointwise convolution. It is attached to the pre-trained backbone of the base detector, truncated at the $8\times$ downsampling stage. We refer to this network as the Segmenter. It predicts the object probability at each position of the feature map, producing a heatmap $\mathbf{H}$:
+\begin{equation}
+    \mathbf{H} = \sigma\!\left(\mathrm{PWConv}\!\left(\mathrm{DWConv}\!\left(\mathbf{F}_{8}\right)\right)\right) \in [0,1]^{\frac{H}{8}\times\frac{W}{8}},
+\end{equation}
+where $\mathbf{F}_{8}$ is the backbone feature map at $8\times$ downsampling, $\mathrm{DWConv}(\cdot)$ and $\mathrm{PWConv}(\cdot)$ denote the depthwise and pointwise convolutions, $\sigma(\cdot)$ is the sigmoid function, and $H\times W$ is the input image size.
+
+\paragraph{Training targets.}
+The Segmenter is supervised with pseudo-labels generated from the available bounding box annotations using a Gaussian kernel. For each box with center $(x_c, y_c)$, width $b_w$, and height $b_h$, we define
+\begin{equation}
+    G_i(x,y) = \exp\!\left(\left[\frac{(x-x_c)^2}{(b_w/2)^2} + \frac{(y-y_c)^2}{(b_h/2)^2}\right]\log\tau\right),
+\end{equation}
+where $\tau\in(0,1)$ controls the decay, such that $G_i=1$ at the box center and $G_i=\tau$ on the box boundary along each axis. Following ESOD~\cite{liu2024esod}, we set $\tau=0.5$. The ground-truth heatmap is the element-wise maximum over all $N$ boxes in the image:
+\begin{equation}
+    \mathbf{H}^{gt}(x,y) = \max_{i=1,\dots,N} G_i(x,y),
+\end{equation}
+which keeps values within $[0,1]$ when objects overlap. Images without objects yield an all-zero heatmap, and boxes smaller than one feature-map cell are clamped to one cell so that tiny objects still provide a valid supervision signal. The Segmenter is trained by minimizing the loss between $\mathbf{H}$ and $\mathbf{H}^{gt}$, with a frozen backbone.
+
+\paragraph{Background filtering.}
+At inference, $\mathbf{H}$ is bilinearly interpolated to the input resolution and binarized with a threshold of $0.5$ to obtain a binary mask $\mathbf{M}\in\{0,1\}^{H\times W}$. We then discard slices that contain no object pixels. Naively counting the non-zero entries of $\mathbf{M}$ inside every slice costs $\mathcal{O}(hw)$ per slice of size $h\times w$, which becomes expensive when many overlapping slices are used. Instead, we use an integral image (summed-area table) $\mathbf{I}$, computed once in $\mathcal{O}(HW)$:
+\begin{equation}
+    \mathbf{I}(x,y) = \sum_{x'<x}\sum_{y'<y} \mathbf{M}(x',y'),
+\end{equation}
+where $\mathbf{I}$ is zero-padded by one row and column. The number of object pixels in any slice with top-left corner $(x_0,y_0)$ and bottom-right corner $(x_1,y_1)$ is then obtained in $\mathcal{O}(1)$ from four lookups:
+\begin{equation}
+    \mathrm{cnt} = \mathbf{I}(x_1,y_1) - \mathbf{I}(x_0,y_1) - \mathbf{I}(x_1,y_0) + \mathbf{I}(x_0,y_0).
+\end{equation}
+A slice is kept if and only if $\mathrm{cnt}>0$. All counts are computed in parallel as a single vectorized operation over all slices. Only the retained object slices are fed to the base detector for sliced inference, while all background slices are skipped.
+
+\subsubsection{Distortion-aware augmentation}
 
 \bibliographystyle{splncs04}
 \bibliography{mybibliography}
