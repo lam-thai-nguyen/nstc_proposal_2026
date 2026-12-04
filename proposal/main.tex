@@ -117,7 +117,7 @@ In summary, many methods have shown promising results for small object detection
 \subsubsection{Small object detection under panoramic geometric distortion}
 The 8th AI City Challenge~\cite{wang20248th} (2024) Track 4 requires detecting five road object classes (pedestrians, bikes, cars, trucks, and buses) in distorted fisheye-camera images from the FishEye8K dataset~\cite{gochoo2023fisheye8k}. The track winner, VNPT AI~\cite{duong2024robust}, handles this distortion not by undistorting the images but by making detectors robust to it through data augmentation. They warp images from VisDrone~\cite{zhu2021detection} into synthetic fisheye images, so the models see strongly distorted small objects near the image periphery during training. To further adapt to the target domain, they use pseudo-labels generated on the unlabeled test images, which lets the models learn the distortion patterns and scene characteristics of the test cameras. Models trained on these different data sources are then ensembled to combine their strengths. Similarly, the second place, NOTA~\cite{shin2024road}, instead of undistorting the images, enlarges small objects at the image periphery via SAHI~\cite{akyon2022slicing}, and suppresses false positives on distorted non-target objects (e.g., street signs) by pseudo-labeling them with a large-vocabulary detector during training. They further ensemble multiple detectors enhanced with general techniques such as rotation augmentation and super-resolution. The fourth place, UIT-AICLUB~\cite{gia2024enhancing}, pretrains on the WoodScape~\cite{yogamani2019woodscape} fisheye dataset to bring the model closer to the target distribution. They also introduce a distance-aware loss that gives larger weights to objects farther from the image center, where distortion is strongest and objects are smallest. At inference, they use SAHI~\cite{akyon2022slicing} to slice images into overlapping patches so that small peripheral objects are detected at a larger effective scale. Finally, they combine a Transformer detector (Co-DETR) with CNN-based YOLO detectors through weighted boxes fusion, then apply class-specific confidence thresholds, keeping a lower threshold for small classes such as pedestrians and bikes and a higher one for large vehicles to limit false positives.
 
-In summary, these works handle fisheye distortion mainly by adding data: synthetic fisheye images from other datasets, fisheye pretraining, or pseudo-labels that supply hard negatives and test-domain samples. None of them explicitly models the distortion itself during training, for instance through geometric distortion augmentation applied to the training images, which leaves a gap. In this work, we apply two augmentation techniques during training, one for each source of distortion. For barrel distortion, we randomly warp images radially, mimicking the residual lens distortion of each camera view with varying strength. For equirectangular distortion, we randomly rotate the panorama in yaw and pitch and then re-project it, so the same object appears at different latitudes and is stretched by different amounts. By modeling both distortions explicitly, rather than relying on extra data alone, the detector learns to recognize traffic signs under the range of shape changes found in TW11K.
+In summary, these works handle fisheye distortion mainly by adding data: synthetic fisheye images from other datasets, fisheye pretraining, or pseudo-labels that supply hard negatives and test-domain samples. None of them explicitly models the distortion itself during training, for instance through geometric distortion augmentation applied to the training images, which leaves a gap. In this work, we apply two augmentation techniques during training, one for each source of distortion. By modeling both distortions explicitly, rather than relying on extra data alone, the detector learns to recognize traffic signs under the range of shape changes found in TW11K.
 
 \section{Methodology}\label{sec:method}
 \subsection{Dataset Development, Annotation, and Characterization}
@@ -164,7 +164,7 @@ In this section, we describe our SAHI-OG framework, extending SAHI~\cite{akyon20
 \end{figure}
 
 \subsubsection{Objectness Gating Module}
-As shown in Fig.~\ref{fig:method}, the OGM consists of two steps: \emph{segmentation} and \emph{background filtering}.
+As shown in Fig.~\ref{fig:method}, the OGM consists of two steps: segmentation and background filtering.
 
 \paragraph{Segmentation.}
 We adopt the ObjSeeker from ESOD~\cite{liu2024esod}, a lightweight head composed of a depthwise separable convolution followed by a pointwise convolution. It is attached to the pre-trained backbone of the base detector, truncated at the $8\times$ downsampling stage. We refer to this network as the Segmenter. It predicts the object probability at each position of the feature map, producing a heatmap $\mathbf{H}$:
@@ -174,7 +174,7 @@ We adopt the ObjSeeker from ESOD~\cite{liu2024esod}, a lightweight head composed
 where $\mathbf{F}_{8}$ is the backbone feature map at $8\times$ downsampling, $\mathrm{DWConv}(\cdot)$ and $\mathrm{PWConv}(\cdot)$ denote the depthwise and pointwise convolutions, $\sigma(\cdot)$ is the sigmoid function, and $H\times W$ is the input image size.
 
 \paragraph{Training targets.}
-The Segmenter is supervised with pseudo-labels generated from the available bounding box annotations using a Gaussian kernel. For each box with center $(x_c, y_c)$, width $b_w$, and height $b_h$, we define
+During training, the learned weights of the backbone are frozen, leaving only the head to be trained. The network is supervised with pseudo-labels generated from the available bounding box annotations using a Gaussian kernel. For each box with center $(x_c, y_c)$, width $b_w$, and height $b_h$, we define
 \begin{equation}
     G_i(x,y) = \exp\!\left(\left[\frac{(x-x_c)^2}{(b_w/2)^2} + \frac{(y-y_c)^2}{(b_h/2)^2}\right]\log\tau\right),
 \end{equation}
@@ -182,7 +182,7 @@ where $\tau\in(0,1)$ controls the decay, such that $G_i=1$ at the box center and
 \begin{equation}
     \mathbf{H}^{gt}(x,y) = \max_{i=1,\dots,N} G_i(x,y),
 \end{equation}
-which keeps values within $[0,1]$ when objects overlap. Images without objects yield an all-zero heatmap, and boxes smaller than one feature-map cell are clamped to one cell so that tiny objects still provide a valid supervision signal. The Segmenter is trained by minimizing the loss between $\mathbf{H}$ and $\mathbf{H}^{gt}$, with a frozen backbone.
+which keeps values within $[0,1]$ when objects overlap. Images without objects yield an all-zero heatmap, and boxes smaller than one feature-map cell are clamped to one cell so that tiny objects still provide a valid supervision signal. The Segmenter is trained by minimizing the loss between $\mathbf{H}$ and $\mathbf{H}^{gt}$.
 
 \paragraph{Background filtering.}
 At inference, $\mathbf{H}$ is bilinearly interpolated to the input resolution and binarized with a threshold of $0.5$ to obtain a binary mask $\mathbf{M}\in\{0,1\}^{H\times W}$. We then discard slices that contain no object pixels. Naively counting the non-zero entries of $\mathbf{M}$ inside every slice costs $\mathcal{O}(hw)$ per slice of size $h\times w$, which becomes expensive when many overlapping slices are used. Instead, we use an integral image (summed-area table) $\mathbf{I}$, computed once in $\mathcal{O}(HW)$:
@@ -196,6 +196,26 @@ where $\mathbf{I}$ is zero-padded by one row and column. The number of object pi
 A slice is kept if and only if $\mathrm{cnt}>0$. All counts are computed in parallel as a single vectorized operation over all slices. Only the retained object slices are fed to the base detector for sliced inference, while all background slices are skipped.
 
 \subsubsection{Distortion-aware augmentation}
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/augmentation.pdf}
+    \caption{Overview of the distortion-aware augmentation techniques. (a) Original image, (b) radial warping, (c) horizontal stretch, (d) combination of the two.}
+    \label{fig:augmentation}
+\end{figure}
+
+To achieve more robust detection, during training, we apply two distortion-aware augmentation techniques for both barrel distortion and horizontal stretch in TW11K. These techniques are applied on an object level in order to yield more distorted samples, allowing the model to generalize better.
+
+\paragraph{Radial warping.} For robustness against barrel distortion, we randomly radially warp $N_1$ objects with a strength $K \in [0.1,0.3]$. Each object is cropped using its bounding box and warped around the crop center $(c_x, c_y)$. Pixel coordinates are first normalized by the half-size of the shorter crop side, $s = \min(c_x, c_y)$:
+\begin{equation}
+    (x_n, y_n) = \left(\frac{x - c_x}{s}, \frac{y - c_y}{s}\right).
+\end{equation}
+Each output pixel is then filled by sampling the source crop (bilinear interpolation) at
+\begin{equation}
+    (x_s, y_s) = \big(c_x + s\,x_n\,(1 + K r^2),\; c_y + s\,y_n\,(1 + K r^2)\big), \quad r^2 = x_n^2 + y_n^2.
+\end{equation}
+Since the sampling distance grows with $r$, the object content is compressed towards the center, mimicking barrel distortion. Because of this shrinkage, the warped object no longer fills its original box, so we shrink the bounding box to the tight region that still contains real object content, i.e., the pixels whose sampling position falls inside the source crop. The remaining border area is filled by replicating the edge pixels, so no black pixels are introduced.
+
+\paragraph{Horizontal stretch.} For robustness against equirectangular projection, we randomly stretch $N_2$ objects horizontally by a factor $S \in [1.5, 2.0]$. For an object with box width $w$ and height $h$, the crop is resized to $(S w) \times h$ and pasted back centered at the original box center $c_x$. To avoid overwriting neighboring objects, the stretch is limited to the free space between the object and its horizontally adjacent boxes (with a small margin) as well as the image borders. Objects are never shrunk, and the box labels are updated to the stretched area. Fig.~\ref{fig:augmentation} shows the effects of radial warping at $K=0.1$ and horizontal stretch at $S=2.0$.
 
 \bibliographystyle{splncs04}
 \bibliography{mybibliography}
