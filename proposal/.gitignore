@@ -1,0 +1,8 @@
+*
+!main.tex
+!llncs.cls
+!mybibliography.bib
+!splncs04.bst
+!images
+!images/*
+!.gitignore
